@@ -1,0 +1,266 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>氣喘紀錄表</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
+    <style>
+        :root {
+            --border-color: #000;
+        }
+        body {
+            font-family: "Microsoft JhengHei", sans-serif;
+            background-color: #f0f0f0;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            padding: 20px;
+        }
+        .controls {
+            margin-bottom: 20px;
+            display: flex;
+            gap: 10px;
+        }
+        button {
+            padding: 10px 20px;
+            cursor: pointer;
+            background-color: #4CAF50;
+            color: white;
+            border: none;
+            border-radius: 4px;
+        }
+        button.delete { background-color: #f44336; }
+        
+        /* A4 紙張配置 */
+        .a4-page {
+            width: 210mm;
+            min-height: 297mm;
+            padding: 15mm;
+            background: white;
+            box-shadow: 0 0 10px rgba(0,0,0,0.1);
+            box-sizing: border-box;
+        }
+
+        h1 { text-align: center; font-size: 24px; margin-bottom: 20px; }
+        
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            margin-bottom: 15px;
+        }
+        td, th {
+            border: 1px solid var(--border-color);
+            padding: 8px;
+            text-align: left;
+        }
+
+        input[type="number"], input[type="text"], select {
+            width: 90%;
+            border: none;
+            border-bottom: 1px dashed #ccc;
+            outline: none;
+        }
+
+        .section-title {
+            background-color: #e9e9e9;
+            font-weight: bold;
+        }
+
+        .act-question { font-size: 14px; margin-bottom: 10px; }
+        .options { margin-left: 20px; font-size: 13px; }
+        
+        .result-box {
+            display: flex;
+            justify-content: space-around;
+            margin-top: 10px;
+            font-weight: bold;
+        }
+
+        @media print {
+            body { background: none; padding: 0; }
+            .controls { display: none; }
+            .a4-page { box-shadow: none; margin: 0; }
+        }
+    </style>
+</head>
+<body>
+
+    <div class="controls">
+        <button onclick="saveData()">儲存資料</button>
+        <button class="delete" onclick="clearData()">刪除資料</button>
+        <button onclick="window.print()">列印表格</button>
+        <button onclick="exportPDF()">匯出 PDF</button>
+    </div>
+
+    <div class="a4-page" id="record-content">
+        <h1>氣喘紀錄</h1>
+
+        <table>
+            <tr>
+                <td width="10%">日期</td>
+                <td width="20%"><input type="date" id="date"></td>
+                <td width="10%">姓名</td>
+                <td width="25%"><input type="text" id="name"></td>
+                <td width="10%">性別</td>
+                <td>
+                    <select id="gender" onchange="calculatePEF()">
+                        <option value="male">男</option>
+                        <option value="female">女</option>
+                    </select>
+                </td>
+            </tr>
+            <tr>
+                <td>年齡</td>
+                <td><input type="number" id="age" oninput="calculatePEF()"></td>
+                <td>身高</td>
+                <td><input type="number" id="height" placeholder="公分" oninput="calculatePEF()"></td>
+                <td>體重</td>
+                <td><input type="number" id="weight" placeholder="公斤" oninput="calculatePEF()"></td>
+            </tr>
+        </table>
+
+        <div class="section-title" style="padding: 5px;">尖峰呼氣流速 PEF</div>
+        <table>
+            <tr>
+                <td rowspan="2" width="20%">尖峰呼氣流速<br>PEF</td>
+                <td>
+                    PEF 測量值：
+                    ( <input type="number" class="pef-val" style="width:50px" oninput="calculateRatio()"> )
+                    ( <input type="number" class="pef-val" style="width:50px" oninput="calculateRatio()"> )
+                    ( <input type="number" class="pef-val" style="width:50px" oninput="calculateRatio()"> )
+                </td>
+                <td width="20%" style="font-size: 18px; text-align: center;">
+                    = <span id="pef-ratio">0</span> %
+                </td>
+            </tr>
+            <tr>
+                <td>
+                    PEF 預估值：( <span id="pef-predict">---</span> ) L/min
+                </td>
+                <td style="font-size: 11px; color: #666;">(最大測量值 / 預估值)</td>
+            </tr>
+        </table>
+
+        <div class="section-title" style="padding: 5px;">氣喘控制測驗 ACT (過去 4 週內狀況)</div>
+        <div id="act-questions">
+            </div>
+
+        <table>
+            <tr>
+                <td width="20%" class="section-title">ACT 總分</td>
+                <td style="font-size: 24px; text-align: center;"><span id="act-total">0</span></td>
+            </tr>
+        </table>
+
+        <div class="result-box">
+            <label><input type="checkbox" id="score-high" disabled> 20~25分：控制良好</label>
+            <label><input type="checkbox" id="score-mid" disabled> 16~19分：控制不佳</label>
+            <label><input type="checkbox" id="score-low" disabled> 5~15分：控制極差</label>
+        </div>
+    </div>
+
+    <script>
+        const questions = [
+            ["在過去4週內，您的氣喘會讓您無法完成一般的工作、課業或家事嗎？", ["總是如此", "經常如此", "有時如此", "很少如此", "不曾如此"]],
+            ["在過去4週內，您多常發生呼吸急促的情形？", ["一天超過1次", "一天1次", "一週3~6次", "一週1~2次", "不曾如此"]],
+            ["在過去4週內，您多常因氣喘症狀而讓您半夜醒來或提早醒來？", ["一週4次以上", "一週2~3次", "一週1次", "1~2次", "不曾如此"]],
+            ["在過去4週內，您多常使用急救型藥物或噴霧型藥物？", ["一天3次以上", "一天1~2次", "一週2~3次", "少於一週1次", "不曾使用"]],
+            ["在過去4週內，您自認為氣喘控制程度如何？", ["非常不好", "有點不好", "好", "很好", "非常好"]]
+        ];
+
+        // 初始化問題
+        const qContainer = document.getElementById('act-questions');
+        questions.forEach((q, index) => {
+            let html = `<div class="act-question"><strong>${index + 1}. ${q[0]}</strong><div class="options">`;
+            q[1].forEach((opt, i) => {
+                html += `<label style="margin-right:10px;"><input type="radio" name="q${index}" value="${i + 1}" onchange="calculateACT()"> ${i + 1}.${opt}</label>`;
+            });
+            html += `</div></div>`;
+            qContainer.innerHTML += html;
+        });
+
+        function calculatePEF() {
+            const gender = document.getElementById('gender').value;
+            const age = parseFloat(document.getElementById('age').value);
+            const height = parseFloat(document.getElementById('height').value);
+            const weight = parseFloat(document.getElementById('weight').value);
+            let predict = 0;
+
+            if (!age || !height) return;
+
+            if (age >= 12) {
+                if (gender === 'male') {
+                    predict = 3.89 * height - 2.95 * age + 43.59;
+                } else {
+                    predict = 4.10 * height - 1.61 * age - 173.55;
+                }
+            } else if (age >= 6) {
+                if (gender === 'male') {
+                    predict = 9.35 * age + 2.03 * height + 0.81 * (weight || 0) - 130.5;
+                } else {
+                    predict = 7.37 * age + 1.68 * height + 1.28 * (weight || 0) - 98.87;
+                }
+            }
+            
+            document.getElementById('pef-predict').innerText = predict.toFixed(2);
+            calculateRatio();
+        }
+
+        function calculateRatio() {
+            const predict = parseFloat(document.getElementById('pef-predict').innerText);
+            const inputs = document.querySelectorAll('.pef-val');
+            let vals = Array.from(inputs).map(i => parseFloat(i.value) || 0);
+            let maxVal = Math.max(...vals);
+
+            if (predict > 0 && maxVal > 0) {
+                let ratio = (maxVal / predict) * 100;
+                document.getElementById('pef-ratio').innerText = ratio.toFixed(1);
+            }
+        }
+
+        function calculateACT() {
+            let total = 0;
+            for (let i = 0; i < 5; i++) {
+                const selected = document.querySelector(`input[name="q${i}"]:checked`);
+                if (selected) total += parseInt(selected.value);
+            }
+            document.getElementById('act-total').innerText = total;
+            
+            document.getElementById('score-high').checked = (total >= 20);
+            document.getElementById('score-mid').checked = (total >= 16 && total <= 19);
+            document.getElementById('score-low').checked = (total >= 5 && total <= 15);
+        }
+
+        function exportPDF() {
+            const element = document.getElementById('record-content');
+            const opt = {
+                margin: 0,
+                filename: '氣喘紀錄表.pdf',
+                image: { type: 'jpeg', quality: 0.98 },
+                html2canvas: { scale: 2 },
+                jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' }
+            };
+            html2pdf().set(opt).from(element).save();
+        }
+
+        function saveData() {
+            const data = {
+                name: document.getElementById('name').value,
+                date: document.getElementById('date').value,
+                age: document.getElementById('age').value,
+                height: document.getElementById('height').value,
+                weight: document.getElementById('weight').value
+            };
+            localStorage.setItem('asthmaData', JSON.stringify(data));
+            alert('資料已儲存於瀏覽器中');
+        }
+
+        function clearData() {
+            if(confirm('確定要清空所有資料嗎？')) {
+                location.reload();
+            }
+        }
+    </script>
+</body>
+</html>
